@@ -23,8 +23,9 @@
       <p class="muted">订阅地址只保存在当前浏览器；RSS 内容只读取展示，不做存储。</p>
     </section>
 
-    <section class="panel">
-      <form data-source-form>
+    <section class="panel source-panel">
+      <div class="source-panel-heading"><h2>订阅地址</h2><button type="button" class="button button-primary" data-source-add aria-expanded="false" aria-controls="source-form">＋ 添加订阅</button></div>
+      <form id="source-form" class="is-hidden" data-source-form>
         <div class="add-row">
           <label>地址名称<input required maxlength="100" placeholder="例如：Mikan 每日合集" data-source-title></label>
           <label>RSS 地址<input type="url" required inputmode="url" placeholder="https://example.com/feed.xml" data-source-url></label>
@@ -37,12 +38,12 @@
           </label>
           <div class="form-actions">
             <button class="button button-secondary" type="submit" data-source-save>添加地址</button>
-            <button class="button button-ghost is-hidden" type="button" data-source-cancel>取消</button>
+            <button class="button button-ghost" type="button" data-source-cancel>取消</button>
           </div>
         </div>
       </form>
-      <div class="source-list" data-source-list></div>
-      <div class="load-row">
+      <div class="source-filters">
+        <label>搜索订阅<input type="search" placeholder="搜索名称或 RSS 地址" data-source-search></label>
         <label>订阅状态
           <select data-status-filter>
             <option value="active" selected>追更中</option>
@@ -58,10 +59,21 @@
             <option value="0">周日</option>
           </select>
         </label>
-        <label>已维护地址<select data-source-select><option value="">请选择 RSS 地址</option></select></label>
-        <button class="button button-primary" type="button" data-load>读取 RSS</button>
+
+      </div>
+      <div class="source-columns" aria-hidden="true"><span>订阅名称 / 地址</span><span>更新日</span><span>状态</span><span>操作</span></div>
+      <div class="source-list" data-source-list></div>
+      <div class="source-pagination">
+        <span class="muted" data-source-count role="status"></span>
+        <nav aria-label="订阅列表分页">
+          <select aria-label="每页条数" data-page-size><option value="20">20 条 / 页</option><option value="50">50 条 / 页</option><option value="100">100 条 / 页</option></select>
+          <button type="button" class="button button-ghost" data-page-prev>上一页</button>
+          <div class="page-numbers" data-page-numbers></div>
+          <button type="button" class="button button-ghost" data-page-next>下一页</button>
+        </nav>
       </div>
     </section>
+    <p class="reader-status muted" data-reader-status role="status">尚未读取订阅，点击列表中的“读取”查看 RSS 内容。</p>
 
     <section class="results is-hidden" data-results>
       <div class="toolbar">

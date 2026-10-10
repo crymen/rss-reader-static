@@ -26,13 +26,23 @@
     } catch { return []; }
   };
   let sources = safeSources(), editingId = null, items = [], feedFormat = "";
-  let loadedSourceId = null, requestVersion = 0;
-  const select = $("[data-source-select]", root), sourceList = $("[data-source-list]", root);
+  let loadedSourceId = null, loadingSourceId = null, requestVersion = 0, sourcePage = 1;
+  const sourceList = $("[data-source-list]", root);
   const titleInput = $("[data-source-title]", root), urlInput = $("[data-source-url]", root);
   const updateDayInput = $("[data-source-update-day]", root), updateDayFilter = $("[data-update-day-filter]", root);
   const list = $("[data-reader-list]", root), results = $("[data-results]", root);
   const statusFilter = $("[data-status-filter]", root);
-  const loadButton = $("[data-load]", root);
+  const sourceSearch = $("[data-source-search]", root), pageSize = $("[data-page-size]", root);
+  const sourceForm = $("[data-source-form]", root), addButton = $("[data-source-add]", root);
+  const readerStatus = $("[data-reader-status]", root);
+  const filteredSources = () => {
+    const query = sourceSearch.value.trim().toLocaleLowerCase();
+    return sources.filter(item =>
+      (updateDayFilter.value === "" || updateDayOf(item) === Number(updateDayFilter.value)) &&
+      (statusFilter.value === "" || item.completed === (statusFilter.value === "completed")) &&
+      (!query || `${item.title}\n${item.rss_url}`.toLocaleLowerCase().includes(query))
+    );
+  };
   const persist = nextSources => {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(nextSources)); }
     catch { toast("保存失败，请检查浏览器存储空间或权限后重试", true); return false; }
@@ -41,57 +51,73 @@
   };
   const clearReader = () => {
     requestVersion += 1;
-    loadedSourceId = null; items = []; feedFormat = "";
+    loadedSourceId = null; loadingSourceId = null; items = []; feedFormat = "";
     list.replaceChildren(); results.classList.add("is-hidden");
     updateSelection();
-    loadButton.disabled = false; loadButton.textContent = "读取 RSS";
+    readerStatus.textContent = "尚未读取订阅，点击列表中的“读取”查看 RSS 内容。";
   };
   const resetForm = () => {
     editingId = null; titleInput.value = ""; urlInput.value = ""; updateDayInput.value = "0";
     $("[data-source-save]", root).textContent = "添加地址";
-    $("[data-source-cancel]", root).classList.add("is-hidden");
+    sourceForm.classList.add("is-hidden"); addButton.setAttribute("aria-expanded", "false");
   };
   const editSource = item => {
     editingId = item.id; titleInput.value = item.title; urlInput.value = item.rss_url; updateDayInput.value = String(updateDayOf(item));
     $("[data-source-save]", root).textContent = "保存修改";
-    $("[data-source-cancel]", root).classList.remove("is-hidden"); titleInput.focus();
+    sourceForm.classList.remove("is-hidden"); addButton.setAttribute("aria-expanded", "true"); titleInput.focus();
   };
-  const renderSources = (selectedId = select.value) => {
-    select.replaceChildren(new Option("请选择 RSS 地址", "")); sourceList.replaceChildren();
-    const filterValue = updateDayFilter.value;
-    const visibleSources = sources.filter(item =>
-      (filterValue === "" || updateDayOf(item) === Number(filterValue)) &&
-      (statusFilter.value === "" || item.completed === (statusFilter.value === "completed"))
-    );
-    visibleSources.forEach(item => {
-      select.add(new Option(`${item.title}${item.completed ? "（已完结）" : ""}`, item.id));
+  const renderSources = () => {
+    sourceList.replaceChildren();
+    const visibleSources = filteredSources(), size = Number(pageSize.value);
+    const pageCount = Math.max(1, Math.ceil(visibleSources.length / size));
+    sourcePage = Math.max(1, Math.min(sourcePage, pageCount));
+    visibleSources.slice((sourcePage - 1) * size, sourcePage * size).forEach(item => {
       const row = document.createElement("div"); row.className = "source-item";
+      row.classList.toggle("is-reading", item.id === loadedSourceId);
       const info = document.createElement("div"); info.className = "source-info";
-      const titleRow = document.createElement("div"); titleRow.className = "source-title-row";
       const title = document.createElement("strong"); title.textContent = item.title;
-      const weekday = document.createElement("span"); weekday.className = "weekday-badge"; weekday.textContent = WEEKDAYS[updateDayOf(item)];
-      titleRow.append(title, weekday);
-      if (item.completed) {
-        const badge = document.createElement("span"); badge.className = "completed-badge"; badge.textContent = "已完结"; titleRow.append(badge);
-      }
-      const url = document.createElement("span"); url.textContent = item.rss_url; info.append(titleRow, url);
+      const url = document.createElement("span"); url.textContent = item.rss_url; url.title = item.rss_url; info.append(title, url);
+      const weekday = document.createElement("span"); weekday.className = "source-weekday"; weekday.textContent = WEEKDAYS[updateDayOf(item)];
+      const status = document.createElement("span"); status.className = item.completed ? "source-status completed" : "source-status"; status.textContent = item.completed ? "已完结" : "追更中";
       const actions = document.createElement("div"); actions.className = "source-actions";
+      const read = document.createElement("button"); read.type = "button"; read.className = "button button-secondary";
+      read.textContent = loadingSourceId === item.id ? "读取中…" : "读取"; read.disabled = loadingSourceId === item.id; read.onclick = () => loadSource(item.id);
       const edit = document.createElement("button"); edit.type = "button"; edit.className = "button button-ghost"; edit.textContent = "编辑"; edit.onclick = () => editSource(item);
-      const complete = document.createElement("button"); complete.type = "button"; complete.className = "button button-secondary";
+      const complete = document.createElement("button"); complete.type = "button"; complete.className = "button button-ghost";
       complete.textContent = item.completed ? "恢复追更" : "标记完结";
       complete.onclick = () => {
         if (!persist(sources.map(value => value.id === item.id ? {...value, completed: !value.completed} : value))) return;
         renderSources(); toast(item.completed ? "已恢复追更" : "已标记完结");
       };
-      const remove = document.createElement("button"); remove.type = "button"; remove.className = "button button-ghost danger"; remove.textContent = "删除";
-      remove.onclick = () => { if (!confirm(`确定删除“${item.title}”吗？`)) return; if (!persist(sources.filter(value => value.id !== item.id))) return; if (editingId === item.id) resetForm(); renderSources(); toast("RSS 地址已删除"); };
-      actions.append(complete, edit, remove); row.append(info, actions); sourceList.append(row);
+      const more = document.createElement("details"); more.className = "source-more";
+      const summary = document.createElement("summary"); summary.textContent = "更多";
+      const remove = document.createElement("button"); remove.type = "button"; remove.className = "button button-ghost danger"; remove.textContent = "删除订阅";
+      remove.onclick = () => {
+        if (!confirm(`确定删除“${item.title}”吗？`)) return;
+        if (!persist(sources.filter(value => value.id !== item.id))) return;
+        if (editingId === item.id) resetForm();
+        if (loadedSourceId === item.id || loadingSourceId === item.id) clearReader();
+        renderSources(); toast("RSS 地址已删除");
+      };
+      more.append(summary, remove); actions.append(read, edit, complete, more); row.append(info, weekday, status, actions); sourceList.append(row);
     });
     if (!visibleSources.length) {
-      const empty = document.createElement("div"); empty.className = "empty source-empty"; empty.textContent = "当前筛选条件下暂无订阅。"; sourceList.append(empty);
+      const empty = document.createElement("div"); empty.className = "empty source-empty";
+      empty.textContent = sources.length ? "当前筛选条件下暂无订阅。" : "还没有订阅，点击“添加订阅”开始追更。"; sourceList.append(empty);
     }
-    if (selectedId && visibleSources.some(item => item.id === selectedId)) select.value = selectedId;
-    if (select.value !== selectedId || (loadedSourceId && loadedSourceId !== select.value)) clearReader();
+    const start = visibleSources.length ? (sourcePage - 1) * size + 1 : 0;
+    $("[data-source-count]", root).textContent = `共 ${visibleSources.length} 条 · 当前 ${start}–${Math.min(sourcePage * size, visibleSources.length)} 条`;
+    $("[data-page-prev]", root).disabled = sourcePage === 1;
+    $("[data-page-next]", root).disabled = sourcePage === pageCount;
+    const pages = $("[data-page-numbers]", root); pages.replaceChildren();
+    const numbers = [...new Set([1, sourcePage - 1, sourcePage, sourcePage + 1, pageCount])].filter(value => value >= 1 && value <= pageCount).sort((a, b) => a - b);
+    numbers.forEach((number, index) => {
+      if (index && number - numbers[index - 1] > 1) { const gap = document.createElement("span"); gap.textContent = "…"; pages.append(gap); }
+      const button = document.createElement("button"); button.type = "button"; button.className = "button button-ghost"; button.textContent = number;
+      button.setAttribute("aria-label", `第 ${number} 页`);
+      if (number === sourcePage) button.setAttribute("aria-current", "page");
+      button.onclick = () => { sourcePage = number; renderSources(); }; pages.append(button);
+    });
   };
   const firstText = (node, selectors) => {
     for (const selector of selectors) { const value = node.querySelector(selector)?.textContent?.trim(); if (value) return value; }
@@ -165,25 +191,42 @@
       ? sources.map(item => item.id === editingId ? {...item, title, rss_url, update_day} : item)
       : [...sources, {id: selectedId, title, rss_url, update_day, completed: false}];
     if (!persist(nextSources)) return;
-    clearReader(); resetForm(); renderSources(selectedId); toast(wasEditing ? "RSS 地址已更新" : "RSS 地址已添加");
+    if (loadedSourceId === selectedId || loadingSourceId === selectedId) clearReader();
+    const position = filteredSources().findIndex(item => item.id === selectedId);
+    if (position >= 0) sourcePage = Math.floor(position / Number(pageSize.value)) + 1;
+    resetForm(); renderSources();
+    toast(`${wasEditing ? "RSS 地址已更新" : "RSS 地址已添加"}${position < 0 ? "，当前筛选下不可见" : ""}`);
   };
   $("[data-source-cancel]", root).onclick = resetForm;
-  updateDayFilter.onchange = () => renderSources();
-  statusFilter.onchange = () => renderSources();
-  select.onchange = clearReader;
-  $("[data-load]", root).onclick = async event => {
-    const selected = sources.find(item => item.id === select.value); if (!selected) { toast("请先选择 RSS 地址", true); return; }
-    const version = ++requestVersion;
-    const button = event.currentTarget; button.disabled = true; button.textContent = "读取中…";
+  addButton.onclick = () => {
+    const opening = sourceForm.classList.contains("is-hidden") || editingId !== null;
+    resetForm();
+    if (opening) { sourceForm.classList.remove("is-hidden"); addButton.setAttribute("aria-expanded", "true"); titleInput.focus(); }
+  };
+  const resetPage = () => { sourcePage = 1; renderSources(); };
+  updateDayFilter.onchange = resetPage;
+  statusFilter.onchange = resetPage;
+  sourceSearch.oninput = resetPage;
+  pageSize.onchange = resetPage;
+  $("[data-page-prev]", root).onclick = () => { sourcePage -= 1; renderSources(); };
+  $("[data-page-next]", root).onclick = () => { sourcePage += 1; renderSources(); };
+  const loadSource = async id => {
+    const selected = sources.find(item => item.id === id); if (!selected) return;
+    clearReader();
+    const version = requestVersion;
+    loadingSourceId = id; readerStatus.textContent = `正在读取：${selected.title}…`; renderSources();
     try {
       const response = await fetch(`/api/rss?url=${encodeURIComponent(selected.rss_url)}`);
       const payload = await response.json().catch(() => ({}));
       if (version !== requestVersion) return;
       if (!response.ok) throw new Error(payload.error || "RSS 读取失败");
       const data = parseFeed(payload.xml || ""); loadedSourceId = selected.id; items = data.items; feedFormat = data.format;
-      $("[data-feed-title]", root).textContent = `${selected.title} · ${data.title || "RSS 内容"}`; results.classList.remove("is-hidden"); renderItems($("[data-search]", root).value);
-    } catch (error) { if (version === requestVersion) toast(error.message || "RSS 读取失败", true); }
-    finally { if (version === requestVersion) { button.disabled = false; button.textContent = "读取 RSS"; } }
+      $("[data-feed-title]", root).textContent = `${selected.title} · ${data.title || "RSS 内容"}`;
+      readerStatus.textContent = `正在查看：${selected.title}`;
+      results.classList.remove("is-hidden"); renderItems($("[data-search]", root).value);
+    } catch (error) {
+      if (version === requestVersion) { readerStatus.textContent = `${selected.title} 读取失败，请重试。`; toast(error.message || "RSS 读取失败", true); }
+    } finally { if (version === requestVersion) { loadingSourceId = null; renderSources(); } }
   };
   $("[data-search]", root).oninput = event => renderItems(event.target.value);
   $("[data-copy-selected]", root).onclick = async () => { const links = $$("[data-select]:checked", list).map(node => node.value).filter(Boolean); if (!links.length) return toast("请先选择需要下载的资源", true); await copyText(links.join("\n")); toast(`已复制 ${links.length} 个下载链接`); };

@@ -9,3 +9,10 @@
 .weekday-badge{padding:1px 7px;border-radius:999px;background:#eef1ff;color:#2949c7;font-size:11px;font-weight:700}
 .source-empty{margin:0;padding:18px}
 @media(max-width:760px){.add-row,.load-row{grid-template-columns:1fr}}
+
+/* Subscription completion status */
+.load-row{grid-template-columns:minmax(110px,.25fr) minmax(130px,.3fr) minmax(0,1fr) auto}
+.source-title-row{flex-wrap:wrap}
+.source-info .completed-badge{padding:1px 7px;border-radius:999px;background:#e7f6ed;color:#217347;font-size:11px;font-weight:700}
+.source-actions{flex-wrap:wrap;justify-content:flex-end;flex-shrink:0}
+@media(max-width:760px){.load-row{grid-template-columns:1fr}.source-item{flex-direction:column}.source-actions{width:100%}.source-info{width:100%}}

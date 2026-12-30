@@ -45,6 +45,10 @@
 .source-pagination .button{height:34px;padding:0 10px}
 .page-numbers [aria-current="page"]{background:#eef1ff;border-color:#bac6ff;color:var(--blue)}
 .reader-status{margin:20px 0 0;font-size:13px}
+.toolbar,.tools,.item-actions{flex-wrap:wrap}
+.toolbar h2{overflow-wrap:anywhere}
+@media(max-width:760px){.item-actions .button{padding-inline:9px}}
+@media(max-width:360px){.item-actions{grid-column:1/-1}}
 @media(max-width:900px){.source-columns,.source-panel .source-item{grid-template-columns:minmax(0,1fr) 50px 54px 280px;gap:10px}.source-actions{gap:5px}}
 @media(max-width:760px){.source-filters{grid-template-columns:1fr 1fr}.source-filters label:first-child{grid-column:1/-1}.source-columns{display:none}.source-panel .source-item{grid-template-columns:minmax(0,1fr) auto auto}.source-actions{grid-column:1/-1;justify-content:flex-start}.source-pagination nav{width:100%}.source-more .button{left:0;right:auto}.source-panel-heading,.source-panel form,.source-filters,.source-panel .source-item,.source-pagination{padding-left:14px;padding-right:14px}}
 @media(pointer:coarse){.source-actions .button,.source-pagination .button,.source-pagination select{min-height:44px}.source-more summary{min-height:44px;display:flex;align-items:center}}

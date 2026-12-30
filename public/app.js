@@ -134,20 +134,19 @@
       return new URL(value).pathname.match(pattern)?.[1].toLowerCase() || "";
     } catch { return ""; }
   };
-  const downloadLink = (node, rssLink) => {
-    const enclosure = [...node.querySelectorAll("enclosure")].find(value => value.getAttribute("url"));
-    if (enclosure) {
-      const url = enclosure.getAttribute("url");
-      const hash = mikanPathHash(rssLink, /^\/Home\/Episode\/([a-f0-9]{40})\/?$/i);
-      if (hash && hash === mikanPathHash(url, /^\/Download\/[0-9]{8}\/([a-f0-9]{40})\.torrent$/i)) {
-        return `magnet:?xt=urn:btih:${hash}`;
-      }
-      return url;
-    }
-    const atom = [...node.querySelectorAll("link")].find(value => value.getAttribute("rel") === "enclosure");
-    if (atom?.getAttribute("href")) return atom.getAttribute("href");
-    const candidates = [firstText(node, ["magnetURI", "magnet", "torrent"]), linkValue(node, "enclosure"), linkValue(node, "alternate")];
-    return candidates.find(value => /^magnet:|\.torrent(?:$|\?)/i.test(value)) || "";
+  const mikanMagnet = (link, enclosure) => {
+    const hash = mikanPathHash(link, /^\/Home\/Episode\/([a-f0-9]{40})\/?$/i);
+    if (!hash || hash !== mikanPathHash(enclosure, /^\/Download\/[0-9]{8}\/([a-f0-9]{40})\.torrent$/i)) return "";
+    return `magnet:?xt=urn:btih:${hash}`;
+  };
+  const downloadLinks = (node, link, isAtom) => {
+    const enclosure = node.querySelector('enclosure[url]:not([url=""])')?.getAttribute("url");
+    const atom = node.querySelector('link[rel="enclosure"]')?.getAttribute("href");
+    const candidates = [firstText(node, ["magnetURI", "magnet", "torrent"]), linkValue(node, "enclosure"), link];
+    const torrentUrl = enclosure || atom || candidates.find(value => /^magnet:|\.torrent(?:$|\?)/i.test(value)) || "";
+    const generated = !isAtom && enclosure ? mikanMagnet(link, enclosure) : "";
+    const magnetUrl = generated || [torrentUrl, ...candidates].find(value => /^magnet:/i.test(value)) || "";
+    return { torrentUrl, magnetUrl };
   };
   const parseFeed = xml => {
     const doc = new DOMParser().parseFromString(xml, "application/xml");
@@ -157,22 +156,38 @@
     const title = firstText(doc, isAtom ? ["feed > title"] : ["channel > title", "rss > title"]);
     const parsed = nodes.map(node => {
       const link = linkValue(node, "alternate");
-      const torrentUrl = downloadLink(node, isAtom ? "" : link);
+      const { torrentUrl, magnetUrl } = downloadLinks(node, link, isAtom);
       return {
         title: firstText(node, ["title"]) || "未命名资源",
         description: firstText(node, ["description", "summary", "content"]),
         detailUrl: link || firstText(node, ["link", "guid"]),
-        torrentUrl,
+        torrentUrl, magnetUrl,
         publishedAt: firstText(node, ["pubDate", "published", "updated", "date"]),
-        type: torrentUrl.startsWith("magnet:") ? "Magnet" : torrentUrl ? "Torrent" : ""
+        type: /^magnet:/i.test(torrentUrl) ? "Magnet" : torrentUrl ? "Torrent" : ""
       };
     });
     return { title, items: parsed, format: isAtom ? "Atom" : "RSS" };
   };
+  const selectedLinks = () => {
+    const checked = $$("[data-select]:checked", list);
+    return {
+      urls: checked.map(node => node.value),
+      magnets: checked.map(node => node.dataset.magnet).filter(Boolean)
+    };
+  };
   const updateSelection = () => {
-    const count = $$("[data-select]:checked", list).length;
-    $("[data-copy-selected]", root).textContent = count ? `复制已选链接（${count}）` : "复制已选链接";
-    $("[data-clear-selected]", root).disabled = count === 0;
+    const { urls, magnets } = selectedLinks();
+    $("[data-copy-selected]", root).textContent = urls.length ? `复制已选链接（${urls.length}）` : "复制已选链接";
+    const copyMagnets = $("[data-copy-selected-magnets]", root);
+    copyMagnets.textContent = magnets.length ? `复制已选磁力链接（${magnets.length}）` : "复制已选磁力链接";
+    copyMagnets.disabled = !magnets.length;
+    $("[data-clear-selected]", root).disabled = !urls.length;
+  };
+  const copyButton = (label, url, message) => {
+    const button = document.createElement("button");
+    button.type = "button"; button.className = "button button-secondary"; button.textContent = label;
+    button.onclick = async () => { await copyText(url); toast(message); };
+    return button;
   };
   const renderItems = query => {
     list.replaceChildren(); const folded = (query || "").trim().toLocaleLowerCase();
@@ -180,6 +195,7 @@
     visible.forEach(item => {
       const card = document.createElement("article"); card.className = "reader-item";
       const check = document.createElement("input"); check.type = "checkbox"; check.dataset.select = ""; check.value = item.torrentUrl; check.disabled = !item.torrentUrl; check.setAttribute("aria-label", `选择 ${item.title}`); check.onchange = updateSelection;
+      if (item.magnetUrl) check.dataset.magnet = item.magnetUrl;
       const body = document.createElement("div"); const title = document.createElement("h3"); title.textContent = item.title;
       const tags = document.createElement("div"); tags.className = "tags"; if (item.type) { const tag = document.createElement("span"); tag.textContent = item.type; tags.append(tag); }
       const description = document.createElement("p"); description.className = "description"; description.textContent = item.description;
@@ -188,7 +204,8 @@
       body.append(title, tags, description, meta);
       const actions = document.createElement("div"); actions.className = "item-actions";
       if (/^https?:\/\//i.test(item.detailUrl)) { const detail = document.createElement("a"); detail.className = "button button-ghost"; detail.href = item.detailUrl; detail.target = "_blank"; detail.rel = "noopener noreferrer"; detail.textContent = "详情页"; actions.append(detail); }
-      if (item.torrentUrl) { const copy = document.createElement("button"); copy.type = "button"; copy.className = "button button-secondary"; copy.textContent = "复制链接"; copy.onclick = async () => { await copyText(item.torrentUrl); toast("下载链接已复制"); }; actions.append(copy); }
+      if (item.torrentUrl) actions.append(copyButton("复制链接", item.torrentUrl, "下载链接已复制"));
+      if (item.magnetUrl) actions.append(copyButton("复制磁力链接", item.magnetUrl, "磁力链接已复制"));
       card.append(check, body, actions); list.append(card);
     });
     $("[data-empty]", root).classList.toggle("is-hidden", visible.length > 0);
@@ -243,7 +260,16 @@
     } finally { if (version === requestVersion) { loadingSourceId = null; renderSources(); } }
   };
   $("[data-search]", root).oninput = event => renderItems(event.target.value);
-  $("[data-copy-selected]", root).onclick = async () => { const links = $$("[data-select]:checked", list).map(node => node.value).filter(Boolean); if (!links.length) return toast("请先选择需要下载的资源", true); await copyText(links.join("\n")); toast(`已复制 ${links.length} 个下载链接`); };
+  const copySelected = async magnetsOnly => {
+    const { urls, magnets } = selectedLinks();
+    const links = magnetsOnly ? magnets : urls;
+    if (!links.length) return toast(magnetsOnly ? "所选资源没有磁力链接" : "请先选择需要下载的资源", true);
+    await copyText(links.join("\n"));
+    const skipped = urls.length - links.length;
+    toast(`已复制 ${links.length} 个${magnetsOnly ? "磁力" : "下载"}链接${skipped ? `，已跳过 ${skipped} 项` : ""}`);
+  };
+  $("[data-copy-selected]", root).onclick = () => copySelected(false);
+  $("[data-copy-selected-magnets]", root).onclick = () => copySelected(true);
   $("[data-clear-selected]", root).onclick = () => { $$("[data-select]:checked", list).forEach(node => { node.checked = false; }); updateSelection(); };
   renderSources();
 })();

@@ -128,9 +128,22 @@
     const match = links.find(link => !rel || (link.getAttribute("rel") || "alternate") === rel);
     return match?.getAttribute("href") || match?.textContent?.trim() || "";
   };
-  const downloadLink = node => {
+  const mikanPathHash = (value, pattern) => {
+    if (!/^https?:\/\//i.test(value)) return "";
+    try {
+      return new URL(value).pathname.match(pattern)?.[1].toLowerCase() || "";
+    } catch { return ""; }
+  };
+  const downloadLink = (node, rssLink) => {
     const enclosure = [...node.querySelectorAll("enclosure")].find(value => value.getAttribute("url"));
-    if (enclosure) return enclosure.getAttribute("url");
+    if (enclosure) {
+      const url = enclosure.getAttribute("url");
+      const hash = mikanPathHash(rssLink, /^\/Home\/Episode\/([a-f0-9]{40})\/?$/i);
+      if (hash && hash === mikanPathHash(url, /^\/Download\/[0-9]{8}\/([a-f0-9]{40})\.torrent$/i)) {
+        return `magnet:?xt=urn:btih:${hash}`;
+      }
+      return url;
+    }
     const atom = [...node.querySelectorAll("link")].find(value => value.getAttribute("rel") === "enclosure");
     if (atom?.getAttribute("href")) return atom.getAttribute("href");
     const candidates = [firstText(node, ["magnetURI", "magnet", "torrent"]), linkValue(node, "enclosure"), linkValue(node, "alternate")];
@@ -143,11 +156,12 @@
     const nodes = [...doc.querySelectorAll(isAtom ? "entry" : "item")];
     const title = firstText(doc, isAtom ? ["feed > title"] : ["channel > title", "rss > title"]);
     const parsed = nodes.map(node => {
-      const torrentUrl = downloadLink(node);
+      const link = linkValue(node, "alternate");
+      const torrentUrl = downloadLink(node, isAtom ? "" : link);
       return {
         title: firstText(node, ["title"]) || "未命名资源",
         description: firstText(node, ["description", "summary", "content"]),
-        detailUrl: linkValue(node, "alternate") || firstText(node, ["link", "guid"]),
+        detailUrl: link || firstText(node, ["link", "guid"]),
         torrentUrl,
         publishedAt: firstText(node, ["pubDate", "published", "updated", "date"]),
         type: torrentUrl.startsWith("magnet:") ? "Magnet" : torrentUrl ? "Torrent" : ""
